@@ -647,13 +647,16 @@ display_annotation_layers (PpsViewPage *page)
 {
 	PpsViewPagePrivate *priv = GET_PRIVATE (page);
 	PpsAnnotationEditingState state = pps_document_model_get_annotation_editing_state (priv->model);
+	PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+	PpsAnnotationTool tool = annot_model ? pps_annotation_model_get_tool (annot_model) : TOOL_PENCIL;
+	gboolean use_ink_layer = (state == PPS_ANNOTATION_EDITING_STATE_INK && tool != TOOL_HIGHLIGHT);
 	PpsAnnotationLayer *layer = NULL;
 
 	if (!(state & PPS_ANNOTATION_EDITING_STATE_TEXT) && priv->layers[LAYER_OBJECTS]) {
 		gtk_widget_set_visible (GTK_WIDGET (priv->layers[LAYER_OBJECTS]), FALSE);
 	}
 
-	if (state != PPS_ANNOTATION_EDITING_STATE_INK && priv->layers[LAYER_INK]) {
+	if (!use_ink_layer && priv->layers[LAYER_INK]) {
 		gtk_widget_set_visible (GTK_WIDGET (priv->layers[LAYER_INK]), FALSE);
 	}
 
@@ -663,7 +666,7 @@ display_annotation_layers (PpsViewPage *page)
 			gtk_widget_insert_after (GTK_WIDGET (priv->layers[LAYER_OBJECTS]), GTK_WIDGET (page), NULL);
 		}
 		layer = priv->layers[LAYER_OBJECTS];
-	} else if (state == PPS_ANNOTATION_EDITING_STATE_INK) {
+	} else if (use_ink_layer) {
 		if (!priv->layers[LAYER_INK]) {
 			priv->layers[LAYER_INK] = PPS_ANNOTATION_LAYER (pps_annotation_layer_ink_new (pps_document_model_get_document (priv->model), priv->model, priv->annots_context));
 			gtk_widget_insert_before (GTK_WIDGET (priv->layers[LAYER_INK]), GTK_WIDGET (page), NULL);
@@ -1526,8 +1529,12 @@ pps_view_page_setup (PpsViewPage *page,
 
 	g_return_if_fail (PPS_IS_VIEW (view));
 
-	if (priv->model != NULL)
+	if (priv->model != NULL) {
+		PpsAnnotationModel *old_annot_model = pps_document_model_get_annotation_model (priv->model);
+		if (old_annot_model != NULL)
+			g_signal_handlers_disconnect_by_data (old_annot_model, page);
 		g_signal_handlers_disconnect_by_data (priv->model, page);
+	}
 	if (priv->pixbuf_cache != NULL)
 		g_signal_handlers_disconnect_by_data (priv->pixbuf_cache, page);
 	if (priv->search_context != NULL)
@@ -1547,6 +1554,15 @@ pps_view_page_setup (PpsViewPage *page,
 	                          G_CALLBACK (gtk_widget_queue_resize), page);
 	g_signal_connect (priv->model, "notify::inverted-colors",
 	                  G_CALLBACK (inverted_changed_cb), page);
+	g_signal_connect_swapped (priv->model, "notify::annotation-editing-state",
+	                          G_CALLBACK (display_annotation_layers), page);
+	if (pps_document_model_get_annotation_model (priv->model) != NULL) {
+		PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+		g_signal_connect_swapped (annot_model, "notify::tool",
+		                          G_CALLBACK (display_annotation_layers), page);
+		g_signal_connect_swapped (annot_model, "notify::highlight-color",
+		                          G_CALLBACK (gtk_widget_queue_draw), page);
+	}
 	g_signal_connect (priv->pixbuf_cache, "job-finished",
 	                  G_CALLBACK (job_finished_cb), page);
 	if (priv->search_context != NULL) {
