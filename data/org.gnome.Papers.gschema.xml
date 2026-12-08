@@ -93,6 +93,11 @@
     <key name="highlight-color" type="s">
       <default>'yellow'</default>
     </key>
+    <key name="color-legend" type="s">
+      <default>'{}'</default>
+      <summary>Global color legend labels</summary>
+      <description>JSON mapping of annotation color names to custom legend labels.</description>
+    </key>
     <key name="highlight-stroke" type="d">
       <default>2.0</default>
     </key>
