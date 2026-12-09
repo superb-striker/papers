@@ -589,31 +589,56 @@ pps_view_page_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
 
 	draw_surface (snapshot, page_texture, &area, inverted);
 
-	/* Get the selection pixbuf iff we have something to draw */
-	selection_texture = pps_pixbuf_cache_get_selection_texture (priv->pixbuf_cache,
-	                                                            priv->index,
-	                                                            scale);
+	/* In text highlight mode, always draw the selection region using the
+	 * active highlight color at lowered opacity so it previews the final
+	 * highlight instead of the default blue selection color. */
+	{
+		PpsAnnotationEditingState editing_state = pps_document_model_get_annotation_editing_state (priv->model);
+		PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+		gboolean in_highlight_mode = (editing_state == PPS_ANNOTATION_EDITING_STATE_INK &&
+		                              annot_model != NULL &&
+		                              pps_annotation_model_get_tool (annot_model) == TOOL_HIGHLIGHT);
 
-	if (selection_texture) {
-		draw_surface (snapshot, selection_texture, &area, false);
-		// Restore fractional scaling
-		gtk_snapshot_restore (snapshot);
-	} else {
-		// Restore fractional scaling
-		gtk_snapshot_restore (snapshot);
-		region = pps_pixbuf_cache_get_selection_region (priv->pixbuf_cache,
-		                                                priv->index,
-		                                                scale);
-		if (region) {
-			GdkRGBA color;
+		if (in_highlight_mode) {
+			// Restore fractional scaling
+			gtk_snapshot_restore (snapshot);
+			region = pps_pixbuf_cache_get_selection_region (priv->pixbuf_cache,
+			                                                priv->index,
+			                                                scale);
+			if (region) {
+				GdkRGBA *hc = pps_annotation_model_get_highlight_color (annot_model);
+				GdkRGBA color = hc ? *hc : (GdkRGBA) { 0.96, 0.76, 0.07, 1.0 };
+				color.alpha = 0.25;
+				draw_selection_region (snapshot, region, &color);
+			}
+		} else {
+			/* Get the selection pixbuf iff we have something to draw */
+			selection_texture = pps_pixbuf_cache_get_selection_texture (priv->pixbuf_cache,
+			                                                            priv->index,
+			                                                            scale);
+
+			if (selection_texture) {
+				draw_surface (snapshot, selection_texture, &area, false);
+				// Restore fractional scaling
+				gtk_snapshot_restore (snapshot);
+			} else {
+				// Restore fractional scaling
+				gtk_snapshot_restore (snapshot);
+				region = pps_pixbuf_cache_get_selection_region (priv->pixbuf_cache,
+				                                                priv->index,
+				                                                scale);
+				if (region) {
+					GdkRGBA color;
 
 #ifdef HAVE_TRANSPARENT_SELECTION
-			get_selection_color (GTK_WIDGET (page), &color);
+					get_selection_color (GTK_WIDGET (page), &color);
 #else
-			get_accent_color (&color, NULL);
-			color.alpha = 0.4;
+					get_accent_color (&color, NULL);
+					color.alpha = 0.4;
 #endif
-			draw_selection_region (snapshot, region, &color);
+					draw_selection_region (snapshot, region, &color);
+				}
+			}
 		}
 	}
 
