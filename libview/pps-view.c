@@ -26,6 +26,7 @@
 #include "pps-view-private.h"
 #include "pps-view.h"
 
+#include "pps-annotation-model.h"
 #include "pps-annotation-window.h"
 #include "pps-colors.h"
 #include "pps-document-annotations.h"
@@ -2355,6 +2356,22 @@ handle_link_preview (PpsView *view)
 	return G_SOURCE_REMOVE;
 }
 
+static gboolean
+is_text_highlight_mode (PpsView *view)
+{
+	PpsViewPrivate *priv = GET_PRIVATE (view);
+	PpsAnnotationModel *annot_model;
+
+	if (!priv->model)
+		return FALSE;
+
+	if (pps_document_model_get_annotation_editing_state (priv->model) != PPS_ANNOTATION_EDITING_STATE_INK)
+		return FALSE;
+
+	annot_model = pps_document_model_get_annotation_model (priv->model);
+	return annot_model && pps_annotation_model_get_tool (annot_model) == TOOL_HIGHLIGHT;
+}
+
 static void
 pps_view_handle_cursor_over_xy (PpsView *view, gint x, gint y)
 {
@@ -4233,7 +4250,9 @@ pps_view_button_press_event (GtkGestureClick *self,
 	if (!document || pps_document_get_n_pages (document) <= 0)
 		return;
 
-	if (pps_document_model_get_annotation_editing_state (priv->model) & (PPS_ANNOTATION_EDITING_STATE_INK | PPS_ANNOTATION_EDITING_STATE_INSERT_TEXT)) {
+	PpsAnnotationEditingState editing_state = pps_document_model_get_annotation_editing_state (priv->model);
+	if ((editing_state & PPS_ANNOTATION_EDITING_STATE_INSERT_TEXT) ||
+	    ((editing_state & PPS_ANNOTATION_EDITING_STATE_INK) && !is_text_highlight_mode (view))) {
 		gtk_gesture_set_state (GTK_GESTURE (self), GTK_EVENT_SEQUENCE_DENIED);
 		return;
 	}
@@ -4584,7 +4603,44 @@ selection_end_cb (GtkGestureDrag *selection_gesture,
 
 	if (priv->selection_info.selections) {
 		g_clear_object (&priv->link_selected);
-		pps_view_update_primary_selection (view);
+		if (is_text_highlight_mode (view) && priv->annots_context != NULL) {
+			PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+			GdkRGBA rgba = { 0.96, 0.76, 0.07, 1.0 };
+			PpsAnnotationTextMarkupType markup_type = PPS_ANNOTATION_TEXT_MARKUP_HIGHLIGHT;
+			g_autoptr (GList) selections = pps_view_get_selections (view);
+
+			if (annot_model) {
+				GdkRGBA *color = pps_annotation_model_get_highlight_color (annot_model);
+				if (color) {
+					rgba = *color;
+				}
+			}
+
+			/* Soften the highlight RGB toward white so Poppler's native
+			 * multiply-blend highlight looks more transparent while keeping
+			 * underlying text completely crisp and readable. */
+			const float lighten = 0.35f;
+			rgba.red = rgba.red + (1.0f - rgba.red) * lighten;
+			rgba.green = rgba.green + (1.0f - rgba.green) * lighten;
+			rgba.blue = rgba.blue + (1.0f - rgba.blue) * lighten;
+			rgba.alpha = 1.0;
+
+			for (GList *l = selections; l != NULL; l = l->next) {
+				PpsViewSelection *sel = (PpsViewSelection *) l->data;
+				PpsPoint start_point = { sel->rect.x1, sel->rect.y1 };
+				PpsPoint end_point = { sel->rect.x2, sel->rect.y2 };
+				pps_annotations_context_add_annotation_sync (priv->annots_context,
+				                                             sel->page,
+				                                             PPS_ANNOTATION_TYPE_TEXT_MARKUP,
+				                                             &start_point,
+				                                             &end_point,
+				                                             &rgba,
+				                                             &markup_type);
+			}
+			clear_selection (view);
+		} else {
+			pps_view_update_primary_selection (view);
+		}
 	}
 
 	g_clear_handle_id (&priv->selection_scroll_id, g_source_remove);
