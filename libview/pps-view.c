@@ -4782,6 +4782,8 @@ selection_begin_cb (GtkGestureDrag *selection_gesture,
 		priv->selection_info.start_y = y + gtk_adjustment_get_value (priv->vadjustment);
 	}
 
+	if (is_text_highlight_mode (view))
+		pps_view_set_highlight_cursor (view);
 }
 
 static void
@@ -4833,6 +4835,9 @@ selection_end_cb (GtkGestureDrag *selection_gesture,
 			pps_view_update_primary_selection (view);
 		}
 	}
+
+	if (is_text_highlight_mode (view))
+		pps_view_set_highlight_cursor (view);
 
 	g_clear_handle_id (&priv->selection_scroll_id, g_source_remove);
 	g_clear_handle_id (&priv->selection_update_id, g_source_remove);
@@ -7921,6 +7926,11 @@ static void
 pps_view_set_cursor (PpsView *view, PpsViewCursor new_cursor)
 {
 	PpsViewPrivate *priv = GET_PRIVATE (view);
+
+	if (is_text_highlight_mode (view)) {
+		pps_view_set_highlight_cursor (view);
+		return;
+	}
 
 	if (priv->cursor == new_cursor) {
 		return;
