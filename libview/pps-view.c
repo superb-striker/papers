@@ -2372,6 +2372,165 @@ is_text_highlight_mode (PpsView *view)
 	return annot_model && pps_annotation_model_get_tool (annot_model) == TOOL_HIGHLIGHT;
 }
 
+typedef struct {
+	GdkRGBA color;
+	GdkCursor *cursor;
+} HighlightCursorCache;
+
+static void
+highlight_cursor_cache_free (gpointer data)
+{
+	HighlightCursorCache *cache = data;
+	if (!cache)
+		return;
+	g_clear_object (&cache->cursor);
+	g_free (cache);
+}
+
+static void
+pps_view_apply_cursor_to_pages (PpsView *view, GdkCursor *cursor)
+{
+	PpsViewPrivate *priv = GET_PRIVATE (view);
+
+	gtk_widget_set_cursor (GTK_WIDGET (view), cursor);
+	if (priv->page_widgets) {
+		for (guint i = 0; i < priv->page_widgets->len; i++) {
+			GtkWidget *page = g_ptr_array_index (priv->page_widgets, i);
+			gtk_widget_set_cursor (page, cursor);
+		}
+	}
+}
+
+static void
+pps_view_set_highlight_cursor (PpsView *view)
+{
+	PpsViewPrivate *priv = GET_PRIVATE (view);
+	PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+	GdkRGBA *hc = annot_model ? pps_annotation_model_get_highlight_color (annot_model) : NULL;
+	GdkRGBA color = hc ? *hc : (GdkRGBA) { 0.96, 0.76, 0.07, 1.0 };
+	HighlightCursorCache *cache;
+
+	color.alpha = 1.0;
+
+	cache = g_object_get_data (G_OBJECT (view), "pps-highlight-cursor-cache");
+	if (cache && cache->cursor && gdk_rgba_equal (&cache->color, &color)) {
+		if (priv->cursor != (PpsViewCursor) -1 ||
+		    gtk_widget_get_cursor (GTK_WIDGET (view)) != cache->cursor) {
+			priv->cursor = (PpsViewCursor) -1;
+			pps_view_apply_cursor_to_pages (view, cache->cursor);
+		}
+		return;
+	}
+
+	/* Draw a crisp angled chisel-tip highlighter cursor (32x32) with the
+	 * hotspot precisely at the bottom-left chisel edge. */
+	const int size = 32;
+	const int hotspot_x = 4;
+	const int hotspot_y = 26;
+	cairo_surface_t *surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, size, size);
+	cairo_t *cr = cairo_create (surface);
+
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+
+	/* Rotate around the tip so the highlighter leans naturally up-right */
+	cairo_translate (cr, hotspot_x, hotspot_y);
+	cairo_rotate (cr, -M_PI / 4.0);
+
+	/* Local coordinates: tip edge along x=0, barrel extends toward +x */
+
+	/* 1. White outer halo for contrast on dark UI and busy PDF pages */
+	cairo_new_path (cr);
+	cairo_move_to (cr, -0.5, -2.5);
+	cairo_line_to (cr, 5.5, -3.5);
+	cairo_line_to (cr, 7.5, -5.0);
+	cairo_line_to (cr, 25.5, -5.0);
+	cairo_line_to (cr, 27.0, -3.5);
+	cairo_line_to (cr, 27.0, 3.5);
+	cairo_line_to (cr, 25.5, 5.0);
+	cairo_line_to (cr, 7.5, 5.0);
+	cairo_line_to (cr, 5.5, 3.5);
+	cairo_line_to (cr, 1.5, 3.5);
+	cairo_close_path (cr);
+	cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.92);
+	cairo_set_line_width (cr, 2.6);
+	cairo_stroke (cr);
+
+	/* 2. Slanted chisel tip filled with the selected highlight color */
+	cairo_new_path (cr);
+	cairo_move_to (cr, -0.5, -2.5);
+	cairo_line_to (cr, 5.5, -3.5);
+	cairo_line_to (cr, 5.5, 3.5);
+	cairo_line_to (cr, 1.5, 3.5);
+	cairo_close_path (cr);
+	cairo_set_source_rgba (cr, color.red, color.green, color.blue, 0.95);
+	cairo_fill_preserve (cr);
+	cairo_set_source_rgb (cr, 0.12, 0.12, 0.14);
+	cairo_set_line_width (cr, 1.2);
+	cairo_stroke (cr);
+
+	/* 3. Tapered neck/collar */
+	cairo_new_path (cr);
+	cairo_move_to (cr, 5.5, -3.5);
+	cairo_line_to (cr, 7.8, -4.8);
+	cairo_line_to (cr, 7.8, 4.8);
+	cairo_line_to (cr, 5.5, 3.5);
+	cairo_close_path (cr);
+	cairo_set_source_rgb (cr, 0.25, 0.26, 0.29);
+	cairo_fill_preserve (cr);
+	cairo_set_source_rgb (cr, 0.12, 0.12, 0.14);
+	cairo_set_line_width (cr, 1.1);
+	cairo_stroke (cr);
+
+	/* 4. Thick rectangular highlighter barrel */
+	cairo_new_path (cr);
+	cairo_move_to (cr, 7.8, -4.8);
+	cairo_line_to (cr, 25.2, -4.8);
+	cairo_line_to (cr, 26.8, -3.2);
+	cairo_line_to (cr, 26.8, 3.2);
+	cairo_line_to (cr, 25.2, 4.8);
+	cairo_line_to (cr, 7.8, 4.8);
+	cairo_close_path (cr);
+	cairo_set_source_rgb (cr, 0.20, 0.21, 0.24);
+	cairo_fill_preserve (cr);
+
+	/* Colored band near the grip/body */
+	cairo_save (cr);
+	cairo_clip_preserve (cr);
+	cairo_rectangle (cr, 11.5, -5.5, 9.5, 11.0);
+	cairo_set_source_rgba (cr, color.red, color.green, color.blue, 0.95);
+	cairo_fill (cr);
+
+	/* Subtle top specular highlight stripe for a physical highlighter feel */
+	cairo_rectangle (cr, 7.5, -4.0, 20.0, 2.0);
+	cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.28);
+	cairo_fill (cr);
+	cairo_restore (cr);
+
+	cairo_set_source_rgb (cr, 0.12, 0.12, 0.14);
+	cairo_set_line_width (cr, 1.2);
+	cairo_stroke (cr);
+
+	cairo_surface_flush (surface);
+	cairo_destroy (cr);
+
+	g_autoptr (GdkPixbuf) pixbuf = pps_document_misc_pixbuf_from_surface (surface);
+	cairo_surface_destroy (surface);
+
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	g_autoptr (GdkTexture) texture = gdk_texture_new_for_pixbuf (pixbuf);
+	G_GNUC_END_IGNORE_DEPRECATIONS
+	GdkCursor *cursor = gdk_cursor_new_from_texture (texture, hotspot_x, hotspot_y, NULL);
+
+	cache = g_new0 (HighlightCursorCache, 1);
+	cache->color = color;
+	cache->cursor = cursor;
+	g_object_set_data_full (G_OBJECT (view), "pps-highlight-cursor-cache", cache, highlight_cursor_cache_free);
+
+	priv->cursor = (PpsViewCursor) -1;
+	pps_view_apply_cursor_to_pages (view, cursor);
+}
+
 static void
 pps_view_handle_cursor_over_xy (PpsView *view, gint x, gint y)
 {
@@ -2380,6 +2539,13 @@ pps_view_handle_cursor_over_xy (PpsView *view, gint x, gint y)
 	PpsAnnotation *annot = NULL;
 	PpsMedia *media;
 	gboolean is_link = FALSE;
+
+	if (is_text_highlight_mode (view)) {
+		pps_view_set_highlight_cursor (view);
+		priv->link_preview.link = NULL;
+		pps_view_link_preview_popover_cleanup (view);
+		return;
+	}
 
 	if (gtk_event_controller_get_propagation_phase (priv->signing_drag_gesture) != GTK_PHASE_NONE) {
 		pps_view_set_cursor (view, PPS_VIEW_CURSOR_ADD);
@@ -2939,10 +3105,34 @@ pps_view_connect_annot_signals (PpsView *view,
 }
 
 static void
+pps_view_highlight_tool_changed (GObject *gobject,
+                                 GParamSpec *pspec,
+                                 PpsView *view)
+{
+	PpsViewPrivate *priv = GET_PRIVATE (view);
+
+	if (is_text_highlight_mode (view)) {
+		pps_view_set_highlight_cursor (view);
+	} else if (priv->cursor == (PpsViewCursor) -1) {
+		pps_view_apply_cursor_to_pages (view, NULL);
+		pps_view_set_cursor (view, PPS_VIEW_CURSOR_NORMAL);
+	}
+	gtk_widget_queue_allocate (GTK_WIDGET (view));
+}
+
+static void
 pps_view_editing_state_changed (PpsDocumentModel *model,
                                 GParamSpec *pspec,
                                 PpsView *view)
 {
+	PpsViewPrivate *priv = GET_PRIVATE (view);
+
+	if (is_text_highlight_mode (view)) {
+		pps_view_set_highlight_cursor (view);
+	} else if (priv->cursor == (PpsViewCursor) -1) {
+		pps_view_apply_cursor_to_pages (view, NULL);
+		pps_view_set_cursor (view, PPS_VIEW_CURSOR_NORMAL);
+	}
 	gtk_widget_queue_allocate (GTK_WIDGET (view));
 }
 
@@ -4591,6 +4781,7 @@ selection_begin_cb (GtkGestureDrag *selection_gesture,
 		priv->selection_info.start_x = x + gtk_adjustment_get_value (priv->hadjustment);
 		priv->selection_info.start_y = y + gtk_adjustment_get_value (priv->vadjustment);
 	}
+
 }
 
 static void
@@ -6719,6 +6910,9 @@ pps_view_set_model (PpsView *view,
 		return;
 
 	if (priv->model) {
+		PpsAnnotationModel *old_annot_model = pps_document_model_get_annotation_model (priv->model);
+		if (old_annot_model)
+			g_signal_handlers_disconnect_by_data (old_annot_model, view);
 		g_signal_handlers_disconnect_by_data (priv->model, view);
 	}
 
@@ -6769,6 +6963,15 @@ pps_view_set_model (PpsView *view,
 	g_signal_connect (priv->model, "notify::annotation-editing-state",
 	                  G_CALLBACK (pps_view_editing_state_changed),
 	                  view);
+	if (pps_document_model_get_annotation_model (priv->model)) {
+		PpsAnnotationModel *annot_model = pps_document_model_get_annotation_model (priv->model);
+		g_signal_connect (annot_model, "notify::tool",
+		                  G_CALLBACK (pps_view_highlight_tool_changed),
+		                  view);
+		g_signal_connect (annot_model, "notify::highlight-color",
+		                  G_CALLBACK (pps_view_highlight_tool_changed),
+		                  view);
+	}
 }
 
 static void
