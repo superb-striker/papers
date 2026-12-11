@@ -635,6 +635,15 @@ impl imp::PpsDocumentView {
                     }
                 ))
                 .build(),
+            gio::ActionEntryBuilder::new("start-highlight")
+                .activate(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _, _| {
+                        obj.cmd_start_highlight();
+                    }
+                ))
+                .build(),
             gio::ActionEntryBuilder::new("eraser-radius")
                 .parameter_type(Some(glib::VariantTy::DOUBLE))
                 .state((5.).into())
@@ -1381,6 +1390,23 @@ impl imp::PpsDocumentView {
         }
     }
 
+    pub fn cmd_start_highlight(&self) {
+        let Some(annotation_model) = self.model.annotation_model() else {
+            return;
+        };
+        let editing_state = self.model.annotation_editing_state();
+        if editing_state == papers_view::AnnotationEditingState::INK
+            && annotation_model.tool() == AnnotationTool::Highlight
+        {
+            self.model
+                .set_annotation_editing_state(papers_view::AnnotationEditingState::NONE);
+        } else {
+            annotation_model.set_tool(AnnotationTool::Highlight);
+            self.model
+                .set_annotation_editing_state(papers_view::AnnotationEditingState::INK);
+        }
+    }
+
     pub fn cmd_radius_state(&self, action: &gio::SimpleAction, state: &glib::Variant) {
         let annotation_model = self.model.annotation_model().unwrap();
         let radius = state.get::<f64>().unwrap();
@@ -1417,7 +1443,7 @@ impl imp::PpsDocumentView {
         match tool {
             AnnotationTool::Pencil => annotation_model.set_pen_color(&rgba),
             AnnotationTool::Highlight => {
-                rgba.set_alpha(0.7);
+                rgba.set_alpha(1.0);
                 annotation_model.set_highlight_color(&rgba);
             }
             AnnotationTool::Eraser => {
