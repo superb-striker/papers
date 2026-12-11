@@ -636,6 +636,11 @@ template $PpsDocumentView: Adw.BreakpointBin {
       }
 
       Shortcut {
+        trigger: "<Ctrl>H";
+        action: "action(doc.start-highlight)";
+      }
+
+      Shortcut {
         trigger: "<Ctrl>Left";
         action: "action(doc.rotate-left)";
       }
