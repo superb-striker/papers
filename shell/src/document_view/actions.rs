@@ -969,12 +969,20 @@ impl imp::PpsDocumentView {
                 start_point.set_y(sel.rect().y1());
                 end_point.set_x(sel.rect().x2());
                 end_point.set_y(sel.rect().y2());
+                let mut rgba = self.rgba_from_annot_color();
+                if markup_type == AnnotationTextMarkupType::Highlight {
+                    let lighten = 0.35_f32;
+                    rgba.set_red(rgba.red() + (1.0 - rgba.red()) * lighten);
+                    rgba.set_green(rgba.green() + (1.0 - rgba.green()) * lighten);
+                    rgba.set_blue(rgba.blue() + (1.0 - rgba.blue()) * lighten);
+                    rgba.set_alpha(1.0);
+                }
                 let annot = self.annots_context.add_annotation_sync(
                     sel.page(),
                     papers_document::AnnotationType::TextMarkup,
                     &start_point,
                     &end_point,
-                    &self.rgba_from_annot_color(),
+                    &rgba,
                     AddAnnotationData::TextMarkup(markup_type),
                 );
                 self.annot.replace(annot.as_ref().cloned());
