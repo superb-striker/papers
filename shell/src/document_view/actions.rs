@@ -644,6 +644,15 @@ impl imp::PpsDocumentView {
                     }
                 ))
                 .build(),
+            gio::ActionEntryBuilder::new("show-color-legend")
+                .activate(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _, _| {
+                        obj.cmd_show_color_legend();
+                    }
+                ))
+                .build(),
             gio::ActionEntryBuilder::new("eraser-radius")
                 .parameter_type(Some(glib::VariantTy::DOUBLE))
                 .state((5.).into())
@@ -1413,6 +1422,20 @@ impl imp::PpsDocumentView {
             self.model
                 .set_annotation_editing_state(papers_view::AnnotationEditingState::INK);
         }
+    }
+
+    pub(crate) fn cmd_show_color_legend(&self) {
+        let display_name = self.display_name.borrow().clone();
+        crate::color_legend::show_color_legend_dialog(
+            self.obj().as_ref(),
+            &self.default_settings,
+            self.metadata(),
+            if display_name.is_empty() {
+                None
+            } else {
+                Some(&display_name)
+            },
+        );
     }
 
     pub fn cmd_radius_state(&self, action: &gio::SimpleAction, state: &glib::Variant) {
