@@ -636,6 +636,11 @@ template $PpsDocumentView: Adw.BreakpointBin {
       }
 
       Shortcut {
+        trigger: "<Ctrl><Shift>L";
+        action: "action(doc.show-color-legend)";
+      }
+
+      Shortcut {
         trigger: "<Ctrl>H";
         action: "action(doc.start-highlight)";
       }
@@ -907,6 +912,11 @@ menu document_menu {
   }
 
   section {
+    item {
+      label: _("Color _Legend…");
+      action: "doc.show-color-legend";
+    }
+
     item {
       label: _("Document Prop_erties");
       action: "doc.show-properties";
