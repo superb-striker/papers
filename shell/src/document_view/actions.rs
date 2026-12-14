@@ -1424,6 +1424,56 @@ impl imp::PpsDocumentView {
         }
     }
 
+    pub(crate) fn switch_color_by_index(&self, index: usize) -> bool {
+        let editing_state = self.model.annotation_editing_state();
+        if editing_state == papers_view::AnnotationEditingState::NONE
+            || editing_state == papers_view::AnnotationEditingState::STAMP
+        {
+            return false;
+        }
+
+        let Some(annotation_model) = self.model.annotation_model() else {
+            return false;
+        };
+
+        let (action_name, colors): (&str, Vec<String>) = match annotation_model.tool() {
+            AnnotationTool::Highlight => (
+                "highlight-color",
+                crate::color_legend::get_color_order(
+                    &self.default_settings,
+                    self.metadata().as_ref(),
+                ),
+            ),
+            AnnotationTool::Pencil => {
+                let mut order = crate::color_legend::get_color_order(
+                    &self.default_settings,
+                    self.metadata().as_ref(),
+                );
+                order.push("black".to_string());
+                ("pen-color", order)
+            }
+            AnnotationTool::Text => (
+                "text-color",
+                vec![
+                    "black".into(),
+                    "orange".into(),
+                    "red".into(),
+                    "purple".into(),
+                    "blue".into(),
+                    "green".into(),
+                ],
+            ),
+            _ => return false,
+        };
+
+        let Some(color) = colors.get(index) else {
+            return false;
+        };
+
+        self.set_action_state(action_name, &glib::Variant::from(color.as_str()));
+        true
+    }
+
     pub(crate) fn cmd_show_color_legend(&self) {
         let display_name = self.display_name.borrow().clone();
         crate::color_legend::show_color_legend_dialog(
