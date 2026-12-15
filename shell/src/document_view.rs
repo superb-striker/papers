@@ -244,6 +244,51 @@ mod imp {
             unsafe {
                 obj.as_ref().imp().setup_actions();
 
+                // Switch colors with 1-7 when an annotation editing tool is active
+                let key_controller = gtk::EventControllerKey::new();
+                key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+                key_controller.connect_key_pressed(glib::clone!(
+                    #[weak(rename_to = doc_view)]
+                    obj.as_ref(),
+                    #[upgrade_or]
+                    glib::Propagation::Proceed,
+                    move |_, keyval, _, state| {
+                        let mods = state
+                            & (gdk::ModifierType::CONTROL_MASK
+                                | gdk::ModifierType::ALT_MASK
+                                | gdk::ModifierType::SUPER_MASK);
+                        if !mods.is_empty() {
+                            return glib::Propagation::Proceed;
+                        }
+
+                        if let Some(root) = doc_view.root()
+                            && let Some(win) = root.downcast_ref::<gtk::Window>()
+                            && let Some(focus) = gtk::prelude::GtkWindowExt::focus(win)
+                            && (focus.is::<gtk::Editable>() || focus.is::<gtk::TextView>())
+                        {
+                            return glib::Propagation::Proceed;
+                        }
+
+                        let index = match keyval {
+                            gdk::Key::_1 | gdk::Key::KP_1 => 0,
+                            gdk::Key::_2 | gdk::Key::KP_2 => 1,
+                            gdk::Key::_3 | gdk::Key::KP_3 => 2,
+                            gdk::Key::_4 | gdk::Key::KP_4 => 3,
+                            gdk::Key::_5 | gdk::Key::KP_5 => 4,
+                            gdk::Key::_6 | gdk::Key::KP_6 => 5,
+                            gdk::Key::_7 | gdk::Key::KP_7 => 6,
+                            _ => return glib::Propagation::Proceed,
+                        };
+
+                        if doc_view.imp().switch_color_by_index(index) {
+                            glib::Propagation::Stop
+                        } else {
+                            glib::Propagation::Proceed
+                        }
+                    }
+                ));
+                obj.as_ref().add_controller(key_controller);
+
                 // These are only enabled once the user takes action
                 obj.as_ref().imp().set_action_enabled("find-next", false);
                 obj.as_ref()
